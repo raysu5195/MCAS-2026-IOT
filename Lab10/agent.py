@@ -25,13 +25,14 @@ from google.genai import errors, types
 # 設定：填入實際接線的腳位（BOARD 編號，同 Lab3）
 # 腳位為 None 時為模擬模式，只印出動作
 # ============================================================
-LED_PIN = None      # 例如 11
-BUZZER_PIN = None   # 例如 12
+LED_PIN = 11      # 例如 11
+BUZZER_PIN = 12   # 例如 12
 MODEL = "gemini-3.5-flash-lite"
 
 SYSTEM_INSTRUCTION = """你是控制樹莓派的助理，用繁體中文簡短回答。
 需要資料或要控制硬體時就呼叫工具，不要自己編造數值。
-條件不成立時就不要執行動作，並說明原因。"""
+條件不成立時就不要執行動作，並說明原因。
+"""
 
 # ============================================================
 # GPIO 初始化（無 RPi.GPIO 或腳位為 None 時為模擬模式）
@@ -137,7 +138,17 @@ def get_weather(city: str) -> dict:
 
 # Lab10-2：新增的工具加入這個清單
 #          控制 GPIO 的程式放在 if not SIMULATE: 裡面（模擬模式時跳過）
-TOOLS = [set_led, beep, morse, get_pi_status, get_weather]
+def blink_led(times: int) -> dict:
+    """讓 LED 閃爍。times 是要閃幾次（1～10）。"""
+    times = max(1, min(int(times), 10))       # 限制 1～10 次
+    log(f"blink_led(times={times})")
+    for _ in range(times):
+        if not SIMULATE:                      # 模擬模式跳過 GPIO
+            GPIO.output(LED_PIN, GPIO.HIGH); time.sleep(0.3)
+            GPIO.output(LED_PIN, GPIO.LOW);  time.sleep(0.3)
+    return {"blinked": times}
+
+TOOLS = [set_led, beep, morse, get_pi_status,  blink_led]
 
 
 # ============================================================
