@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>閉眼監測系統</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f7f8;color:#222b32;font:16px/1.5 "Microsoft JhengHei",sans-serif;margin:0}
+main{width:min(94%,1000px,154vh);margin:5vh auto}header,section,dl div{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:24px;margin:0}button{font:inherit;font-size:14px;background:white;color:#384550;padding:7px 15px;border:1px solid #bec6cc;border-radius:5px;cursor:pointer}button:hover{background:#eee}
+section{margin-top:20px;background:white;border:1px solid #dbe0e4;overflow:hidden;border-radius:8px}
+figure{margin:0;width:65%;aspect-ratio:4/3;background:#172128;display:grid;place-items:center;color:white}
+canvas{width:100%;display:block}aside{width:35%;padding:0 3%}h2{font-size:30px;margin:0;color:#23644e}
+[data-mode=alarm]{color:#bd3023}[data-mode=closed]{color:#99600c}[data-mode=missing],[data-mode=off]{color:#687581}
+p,dt,footer{color:#5b6570}p{margin:5px 0 16px;font-size:15px}dl{margin:0}dl div{border-top:1px solid #e7e9eb;padding:13px 0}dd{font:600 20px Consolas,monospace;margin:0}footer{margin-top:12px;font-size:14px}
+[hidden]{display:none}@media(max-width:760px){main{margin:15px auto;width:94%}section{display:block}figure,aside{width:100%}aside{padding:16px}dl div{padding:7px 0}}
+</style>
+<main><header><h1>閉眼監測系統</h1><button id="stop">結束監測</button></header>
+<section><figure><canvas width="640" height="480" hidden></canvas><span id="wait">正在連接攝影機…</span></figure>
+<aside><h2 id="state" data-mode="off">準備中</h2><p id="hint">等待辨識結果</p>
+<dl><div><dt>左眼開合值</dt><dd id="left">—</dd></div><div><dt>右眼開合值</dt><dd id="right">—</dd></div>
+<div><dt>連續閉眼</dt><dd id="time">—</dd></div><div><dt>警報次數</dt><dd id="count">—</dd></div></dl></aside></section>
+<footer id="rule">影像僅在本機處理，不錄影。</footer></main>
+<script>
+const el=id=>document.getElementById(id), canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+let done=false
+function clearView(message){
+ canvas.hidden=true;ctx.clearRect(0,0,640,480);el('wait').hidden=false;el('wait').textContent=message
+ el('state').dataset.mode='off';el('state').textContent=message;el('hint').textContent=''
+ for(const id of ['left','right','time']) el(id).textContent='—'
+}
+async function refresh(){
+ const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),1800)
+ try{
+  const r=await fetch('/frame',{signal:ctrl.signal,cache:'no-store'})
+  if(!r.ok)throw Error()
+  const s=JSON.parse(r.headers.get('X-State')),image=await createImageBitmap(await r.blob())
+  if(done){image.close();return}
+  ctx.drawImage(image,0,0,640,480);image.close();canvas.hidden=false;el('wait').hidden=true
+  const [state,hint]={open:['睜眼','監測中'],closed:['閉眼','閉眼計時中'],alarm:['閉眼過久',s.pi?'已送出蜂鳴提醒':'畫面提醒'],missing:['未偵測到人臉','請面向鏡頭']}[s.mode]
+  el('state').dataset.mode=s.mode;el('state').textContent=state;el('hint').textContent=hint
+  for(const id of ['left','right'])el(id).textContent=s[id]==null?'—':s[id].toFixed(3)
+  el('time').textContent=(Math.floor(s.seconds*10)/10).toFixed(1)+' 秒'
+  el('count').textContent=s.count+' 次'
+  el('rule').textContent='雙眼開合值都低於 '+s.threshold.toFixed(3)+'，持續 '+s.limit+' 秒提醒。'+(s.pi?'':'（未連接蜂鳴器）')
+ }catch{if(!done)clearView('監測中斷')}
+ finally{clearTimeout(timer);if(!done)setTimeout(refresh,50)}
+}
+el('stop').onclick=async()=>{
+ try{const r=await fetch('/stop',{method:'POST',headers:{'X-Focus':'stop'}});if(!r.ok)throw Error()
+ done=true;clearView('監測已結束');el('stop').disabled=true}
+ catch{clearView('無法連線')}
+}
+refresh()
+</script></html>
